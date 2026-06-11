@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Integrales</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/12.4.1/math.min.js"></script>
+</head>
+<body>
+
+<h1>Integrales</h1>
+
+<label for="funcion">f(x) =</label>
+<input id="funcion" placeholder="x^3 + 2*x - sin(x)">
+<button onclick="ejecutar()">Resolver</button>
+
+<hr>
+
+<div id="salida">
+  Ejemplos:
+  <a href="#" onclick="cargar('x^4');return false">x⁴</a>
+  |
+  <a href="#" onclick="cargar('3*x^2 + 2*x - 5');return false">3x²+2x−5</a>
+  |
+  <a href="#" onclick="cargar('sin(x)');return false">sin(x)</a>
+  |
+  <a href="#" onclick="cargar('cos(x) + exp(x)');return false">cos+eˣ</a>
+  |
+  <a href="#" onclick="cargar('1/x');return false">1/x</a>
+  |
+  <a href="#" onclick="cargar('sqrt(x)');return false">√x</a>
+</div>
+
+<h2>Historial</h2>
+<div id="historial">— sin cálculos aún —</div>
+
+<footer>
+  <p><strong>Ferro Guerrero Alan Josué</strong></p>
+</footer>
+
+<script>
+const _log = [];
+const _inp = () => document.getElementById('funcion');
+const _out = () => document.getElementById('salida');
+const _hst = () => document.getElementById('historial');
+
+function cargar(e) { _inp().value = e; _inp().focus(); }
+
+function _renderLog() {
+  if (!_log.length) { _hst().innerHTML = '— sin cálculos aún —'; return; }
+  _hst().innerHTML = _log.slice(0, 10).map(r =>
+    `<div>${r[0]} → ${r[1]}</div>`
+  ).join('');
+}
+
+function _fila(i, lbl, txt) {
+  return `
+    <div>
+      <strong>${i}.</strong>
+      <strong>${lbl}:</strong>
+      ${txt}
+    </div>
+  `;
+}
+
+function _detectarRegla(n) {
+  if (!n) return null;
+  const t = n.type, op = n.op;
+  if (t === 'ConstantNode') return ['constante', `${n.value} dx = ${n.value}·x + C`];
+  if (t === 'SymbolNode' && n.name === 'x') return ['potencia (n=1)', `x dx = x²/2 + C`];
+  if (t === 'OperatorNode' && op === '^') {
+    const base = n.args[0].toString(), exp = n.args[1].toString();
+    if (base === 'x') {
+      const e = parseFloat(exp);
+      if (!isNaN(e) && e !== -1) return ['potencia', `x^${exp} dx = x^${e+1} / ${e+1} + C`];
+      if (e === -1 || exp === '-1') return ['1/x', `x^(-1) dx = ln|x| + C`];
+    }
+  }
+  if (t === 'OperatorNode' && op === '/') {
+    const num = n.args[0].toString(), den = n.args[1].toString();
+    if (num === '1' && den === 'x') return ['1/x', `1/x dx = ln|x| + C`];
+  }
+  if (t === 'FunctionNode') {
+    const a = n.args[0].toString();
+    const tbl = {
+      sin:  ['sin',    `sin(${a}) dx = -cos(${a}) + C`],
+      cos:  ['cos',    `cos(${a}) dx = sin(${a}) + C`],
+      tan:  ['tan',    `tan(${a}) dx = -ln|cos(${a})| + C`],
+      exp:  ['exp',    `e^(${a}) dx = e^(${a}) + C`],
+      log:  ['ln',     `ln(${a}) dx = ${a}·ln(${a}) - ${a} + C`],
+      ln:   ['ln',     `ln(${a}) dx = ${a}·ln(${a}) - ${a} + C`],
+      sqrt: ['sqrt',   `sqrt(${a}) dx = (2/3)·(${a})^(3/2) + C`],
+      asin: ['arcsin', `arcsin(${a}) dx = ${a}·arcsin(${a}) + sqrt(1-(${a})^2) + C`],
+      acos: ['arccos', `arccos(${a}) dx = ${a}·arccos(${a}) - sqrt(1-(${a})^2) + C`],
+      atan: ['arctan', `arctan(${a}) dx = ${a}·arctan(${a}) - 0.5·ln(1+(${a})^2) + C`],
+    };
+    if (tbl[n.name]) return tbl[n.name];
+  }
+  return null;
+}
+
+function _recolectar(raiz) {
+  const acc = [], seen = new Set();
+  function walk(n) {
+    if (!n) return;
+    const r = _detectarRegla(n);
+    if (r) { const k = r[0]+r[1]; if (!seen.has(k)) { seen.add(k); acc.push(r); } }
+    if (n.args) n.args.forEach(walk);
+  }
+  if (raiz.type === 'OperatorNode' && (raiz.op === '+' || raiz.op === '-')) {
+    const iz = raiz.args[0].toString(), de = raiz.args[1] ? raiz.args[1].toString() : '';
+    const k = 'lin'+iz+de;
+    if (!seen.has(k)) { seen.add(k); acc.push(['linealidad', `[${iz} ${raiz.op} ${de}] dx = ∫${iz}dx ${raiz.op} ∫${de}dx`]); }
+    raiz.args.forEach(walk);
+  } else { walk(raiz); }
+  return acc;
+}
+
+function _simbolica(n) {
+  if (!n) throw new Error('nulo');
+  const t = n.type, op = n.op;
+  if (t === 'ConstantNode') return `${n.value} * x`;
+  if (t === 'SymbolNode') return n.name === 'x' ? 'x^2 / 2' : `${n.name} * x`;
+  if (t === 'OperatorNode' && (op === '+' || op === '-'))
+    return `(${_simbolica(n.args[0])}) ${op} (${_simbolica(n.args[1])})`;
+  if (t === 'OperatorNode' && op === '*') {
+    const a = n.args[0], b = n.args[1];
+    if (a.type === 'ConstantNode') return `${a.value} * (${_simbolica(b)})`;
+    if (b.type === 'ConstantNode') return `${b.value} * (${_simbolica(a)})`;
+  }
+  if (t === 'OperatorNode' && op === '^') {
+    const base = n.args[0], exp = n.args[1];
+    if (base.type === 'SymbolNode' && base.name === 'x' && exp.type === 'ConstantNode') {
+      const e = parseFloat(exp.value);
+      return e === -1 ? 'log(abs(x))' : `x^${e+1} / ${e+1}`;
+    }
+  }
+  if (t === 'OperatorNode' && op === '/') {
+    const num = n.args[0], den = n.args[1];
+    if (num.type === 'ConstantNode' && num.value === 1 && den.type === 'SymbolNode' && den.name === 'x')
+      return 'log(abs(x))';
+  }
+  if (t === 'FunctionNode') {
+    const a = n.args[0].toString();
+    let coef = 1;
+    const an = n.args[0];
+    if (an.type === 'OperatorNode' && an.op === '*') {
+      if (an.args[0].type === 'ConstantNode') coef = parseFloat(an.args[0].value);
+      if (an.args[1].type === 'ConstantNode') coef = parseFloat(an.args[1].value);
+    }
+    const div = coef !== 1 ? ` / ${coef}` : '';
+    const tbl = {
+      sin: `(-cos(${a})${div})`, cos: `(sin(${a})${div})`,
+      tan: `(-log(abs(cos(${a})))${div})`, exp: `(exp(${a})${div})`,
+      log: `(${a} * log(${a}) - ${a})`, ln: `(${a} * log(${a}) - ${a})`,
+      sqrt: `((2/3) * (${a})^(3/2))`,
+      asin: `(${a} * asin(${a}) + sqrt(1 - (${a})^2))`,
+      acos: `(${a} * acos(${a}) - sqrt(1 - (${a})^2))`,
+      atan: `(${a} * atan(${a}) - 0.5 * log(1 + (${a})^2))`,
+    };
+    if (tbl[n.name]) return tbl[n.name];
+  }
+  throw new Error(`No integrable: ${n.toString()}`);
+}
+
+function ejecutar() {
+  const expr = _inp().value.trim();
+  if (!expr) { _out().innerHTML = 'Escribe una función.'; return; }
+  try {
+    const ast = math.parse(expr);
+    const reglas = _recolectar(ast);
+    let html = _fila(1, 'Integrar', `∫(${expr}) dx`);
+    let idx = 2;
+    reglas.forEach(([et, co]) => { html += _fila(idx++, et, co); });
+    const F = _simbolica(ast);
+    html += _fila(idx, 'Resultado', `F(x) = ${F} + C`);
+    html += `
+      <hr>
+      <h3>Resultado final</h3>
+      <p>${F} + C</p>
+    `;
+    _log.unshift([expr, `${F} + C`]);
+    _out().innerHTML = html;
+    _renderLog();
+  } catch {
+    _out().innerHTML = 'Expresión inválida. Usa ejemplos como: x^2, sin(x), 3*x+1';
+  }
+}
+
+_inp().addEventListener('keydown', e => { if (e.key === 'Enter') ejecutar(); });
+</script>
+
+</body>
+</html>
